@@ -39,14 +39,22 @@ describe('v1.0 settings schema & shared contracts', () => {
     expect(live.resumeSessions).toBe(true)
     expect(live.showComposerQuota).toBe(true)
     expect(live.enableNativeImageGeneration).toBe(false)
+    expect(live.autoQuotaRetry).toBe(false)
 
     const next = Config({
       hiddenModels: ['model-b'],
       resumeSessions: false,
       showComposerQuota: false,
       enableNativeImageGeneration: true,
+      autoQuotaRetry: true,
     })
-    for (const key of ['hiddenModels', 'resumeSessions', 'showComposerQuota', 'enableNativeImageGeneration'] as const) {
+    for (const key of [
+      'hiddenModels',
+      'resumeSessions',
+      'showComposerQuota',
+      'enableNativeImageGeneration',
+      'autoQuotaRetry',
+    ] as const) {
       if (isVolatile(parsed[key]) && isVolatile(next[key])) {
         updateVolatile(parsed[key], next[key])
       }
@@ -55,8 +63,10 @@ describe('v1.0 settings schema & shared contracts', () => {
     expect(live.resumeSessions).toBe(false)
     expect(live.showComposerQuota).toBe(false)
     expect(live.enableNativeImageGeneration).toBe(true)
+    expect(live.autoQuotaRetry).toBe(true)
     expect(LIVE_SETTING_KEYS).toContain('showComposerQuota')
     expect(LIVE_SETTING_KEYS).toContain('enableNativeImageGeneration')
+    expect(LIVE_SETTING_KEYS).toContain('autoQuotaRetry')
     expect(LIVE_SETTING_KEYS).not.toContain('proxyBypass')
     expect(LIVE_SETTING_KEYS).not.toContain('modelOverrides')
     expect(LIVE_SETTING_KEYS).not.toContain('cliQuotaEnabled')

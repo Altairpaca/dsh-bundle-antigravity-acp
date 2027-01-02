@@ -88,12 +88,14 @@ describe('AntigravityRemoteService & plugin composition root', () => {
     apply(ctx, parsed)
     expect(ctx.settings.configure).toHaveBeenCalledWith({ auto: false }, ctx.fiber)
     expect(registerAdapter).toHaveBeenCalledWith(['antigravity-acp'], expect.anything())
+    expect(listeners.get('agent/request-finish')).toHaveLength(1)
 
     for (const fn of listeners.get('loader/volatile-update') ?? []) {
       fn([['hiddenModels']])
       fn([['agyCliPath']])
       fn([['proxyUrl']])
       fn([['idleRecycleMs']])
+      fn([['autoQuotaRetry']])
     }
     expect(emit).toHaveBeenCalledWith('llm/models-updated', 'antigravity-acp')
     expect(emit.mock.calls.filter((call) => call[0] === 'llm/models-updated').length).toBeGreaterThanOrEqual(2)

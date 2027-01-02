@@ -21,6 +21,8 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import { createAgyAuthDriver } from './accounts/agy-auth-driver.js'
 import { AccountsManager } from './accounts/manager.js'
 import { resolveAccountsDir } from './accounts/paths.js'
+import { withAbort } from './core/abort.js'
+import { QuotaStore } from './remote/quota-store.js'
 import { AntigravityRemoteService, registerAntigravityRemote, withStorageDirLock } from './remote/service.js'
 import { AcpRuntimeManager } from './runtime/acp-runtime.js'
 import { installAgyCli, resolveDefaultAgyCliInstallDir } from './runtime/agy-cli-install.js'
@@ -33,6 +35,11 @@ import { createLiveProxiedFetch, resolveHttpsProxy } from './runtime/proxy.js'
 import { redactSensitiveText } from './runtime/redact.js'
 import { AGY_PROVIDER_ID, AntigravityAcpAdapter } from './session/adapter.js'
 import { CatalogStore } from './session/catalog-store.js'
+import {
+  createAntigravityQuotaRetryHandler,
+  type QuotaRetryRequestFinishAction,
+  type QuotaRetryRequestFinishPayload,
+} from './session/quota-retry.js'
 import { createFileSessionStore } from './session/session-store.js'
 import type { AntigravityPluginConfig } from './settings.js'
 import { liveHostConfig } from './settings.js'
@@ -44,6 +51,17 @@ export { Config } from './settings.js'
 
 export const name = 'llm-antigravity-acp'
 export const inject = ['llm', 'subprocess']
+
+interface AgentRequestFinishRegistrar {
+  on(
+    event: 'agent/request-finish',
+    listener: (
+      payload: QuotaRetryRequestFinishPayload,
+      next: () => Promise<QuotaRetryRequestFinishAction>,
+    ) => Promise<QuotaRetryRequestFinishAction>,
+    options?: { prepend?: boolean },
+  ): (() => void) | undefined
+}
 
 export function apply(ctx: Context, rawConfig: AntigravityPluginConfig = {}): void {
   const config = liveHostConfig(rawConfig)
@@ -146,6 +164,19 @@ export function apply(ctx: Context, rawConfig: AntigravityPluginConfig = {}): vo
     }
   })
 
+  const resolveCli = (): { run: typeof cliRun; cliPath: string } | undefined => {
+    const cliPath = findCli()
+    return cliPath ? { run: cliRun, cliPath } : undefined
+  }
+
+  const quotaStore = new QuotaStore({
+    accounts,
+    resolveCli,
+    readPlanName: (accountId) => accountTierNames.get(accountId),
+    cacheDir,
+    log,
+  })
+
   const adapter = new AntigravityAcpAdapter({
     catalog,
     getLink: (handlers, signal) => runtime.getLink(handlers, signal),
@@ -191,6 +222,32 @@ export function apply(ctx: Context, rawConfig: AntigravityPluginConfig = {}): vo
   })
   adapterRef = adapter
 
+  const quotaRetry = createAntigravityQuotaRetryHandler({
+    provider: AGY_PROVIDER_ID,
+    readQuota: ({ model, force }, signal) => withAbort(quotaStore.read({ force, ...(model ? { model } : {}) }), signal),
+    invalidateQuota: (accountId) => {
+      quotaStore.invalidate(accountId)
+    },
+    enabled: () => config.autoQuotaRetry === true,
+    activeAccount: () => {
+      const active = accounts.active()
+      return active ? { id: active.id, revision: active.revision } : undefined
+    },
+    beforeRetry: async ({ sessionId }) => {
+      if (sessionId) await adapter.prepareConversationForRetry(sessionId)
+    },
+    log,
+  })
+
+  const unsubQuotaRetryAccounts = accounts.subscribe(() => {
+    quotaRetry.notifyAccountChanged()
+  })
+  const disposeQuotaRetryListener = (ctx as unknown as AgentRequestFinishRegistrar).on(
+    'agent/request-finish',
+    (payload, next) => quotaRetry.handle(payload, next),
+    { prepend: true },
+  )
+
   // 弱依赖附件服务：动态感知图像输入能力。
   ctx.inject(['attachments'], (scope) => {
     const store = scope.attachments
@@ -219,6 +276,9 @@ export function apply(ctx: Context, rawConfig: AntigravityPluginConfig = {}): vo
     if (paths.some((path) => path[0] === 'idleRecycleMs')) {
       adapter.refreshIdleTimer()
     }
+    if (paths.some((path) => path[0] === 'autoQuotaRetry')) {
+      quotaRetry.notifyConfigurationChanged()
+    }
   })
 
   // 宿主卸载内存活会话（含进程关闭/重启与 live → cold 切换）时仅释放内存句柄、MCP 作用域与
@@ -238,11 +298,9 @@ export function apply(ctx: Context, rawConfig: AntigravityPluginConfig = {}): vo
   ctx.plugin(AntigravityRemoteService, {
     accounts,
     cacheDir,
+    quotaStore,
     readPlanName: (accountId) => accountTierNames.get(accountId),
-    resolveCli: () => {
-      const cliPath = findCli()
-      return cliPath ? { run: cliRun, cliPath } : undefined
-    },
+    resolveCli,
     listModels: async (force) => {
       try {
         await beforeResolveAccount()
@@ -322,6 +380,7 @@ export function apply(ctx: Context, rawConfig: AntigravityPluginConfig = {}): vo
       try {
         await adapter.dispose()
       } finally {
+        quotaStore.dispose()
         try {
           await runtime.dispose()
         } finally {
@@ -338,4 +397,13 @@ export function apply(ctx: Context, rawConfig: AntigravityPluginConfig = {}): vo
       }
     }
   }, 'antigravity-acp: lifecycle teardown')
+
+  ctx.effect(
+    () => async () => {
+      if (typeof disposeQuotaRetryListener === 'function') disposeQuotaRetryListener()
+      unsubQuotaRetryAccounts()
+      await quotaRetry.dispose()
+    },
+    'antigravity-acp: abort and drain quota retry',
+  )
 }

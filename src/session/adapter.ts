@@ -345,6 +345,20 @@ export class AntigravityAcpAdapter extends LlmAdapter implements AsyncDisposable
     }
   }
 
+  /**
+   * 为同一步原地自动重试（如额度重置后自动续跑）重置会话游标并静默关闭旧 ACP 会话，
+   * 仅在确认即将发起自动重试时调用，不影响普通失败路径下的会话复用语义。
+   */
+  async prepareConversationForRetry(dshSessionId: string): Promise<void> {
+    if (this.#disposed) return
+    const key = `${dshSessionId}::chat`
+    const live = await this.#coordinator.prepareFreshRetry(key)
+    this.#bridge.releaseScope(key)
+    if (live) {
+      void this.#lifecycle.closeSessionQuietly(live.link, live.sessionId)
+    }
+  }
+
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     const unsupported: string[] = []
     if (options.temperature !== undefined) unsupported.push('temperature')

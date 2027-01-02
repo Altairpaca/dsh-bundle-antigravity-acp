@@ -101,6 +101,8 @@ export interface AntigravityRemoteOptions {
   readPlanName?: (accountId: string) => string | undefined
   /** 持久化额度快照缓存目录（`<cacheDir>/quota-snapshots.json`）；省略时仅内存缓存。 */
   cacheDir?: string
+  /** 可选共享额度缓存实例（省略时由本服务自建并在卸载时销毁）。 */
+  quotaStore?: QuotaStore
   /** 可选自定义按目录存储互斥锁；默认使用模块共享锁，与后台一次性会话清理串行互斥。 */
   storageLock?: StorageDirLock
   log?: { info(message: string): void; warn(message: string, error?: unknown): void }
@@ -129,21 +131,25 @@ export class AntigravityRemoteService extends TypertRemoteService {
     super(ctx, REMOTE_SERVICE_NAME)
     this._options = options
     this._storageLock = options.storageLock ?? defaultStorageDirLock
-    this._quotaStore = new QuotaStore({
-      accounts: options.accounts,
-      resolveCli: options.resolveCli,
-      readPlanName: options.readPlanName,
-      cacheDir: options.cacheDir,
-      log: options.log,
-      onQuotaUpdated: (accountId, snapshot) => {
-        this.emitEvent({
-          kind: 'quota-updated',
-          accountId,
-          snapshot,
-          timestamp: Date.now(),
-        })
-      },
-    })
+    const ownsQuotaStore = options.quotaStore === undefined
+    const emitQuotaUpdated = (accountId: string, snapshot: QuotaSnapshot): void => {
+      this.emitEvent({
+        kind: 'quota-updated',
+        accountId,
+        snapshot,
+        timestamp: Date.now(),
+      })
+    }
+    this._quotaStore =
+      options.quotaStore ??
+      new QuotaStore({
+        accounts: options.accounts,
+        resolveCli: options.resolveCli,
+        readPlanName: options.readPlanName,
+        cacheDir: options.cacheDir,
+        log: options.log,
+      })
+    const unsubQuota = this._quotaStore.subscribeUpdated(emitQuotaUpdated)
     const unsub = options.accounts.subscribe((event) => {
       if (event.kind === 'remove' || event.kind === 'login') {
         this.invalidateQuotaCache(event.accountId)
@@ -153,7 +159,8 @@ export class AntigravityRemoteService extends TypertRemoteService {
     })
     ctx.effect(() => () => {
       unsub()
-      this._quotaStore.dispose()
+      unsubQuota()
+      if (ownsQuotaStore) this._quotaStore.dispose()
       this._disposeController.abort()
       this._eventListeners.clear()
     })

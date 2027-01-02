@@ -501,6 +501,23 @@ export class SessionCoordinator {
   }
 
   /**
+   * 为即将原地重发同一步的自动重试（如额度重置后自动续跑）清理已推进游标：
+   * 丢弃内存句柄、将内存或磁盘映射标记为 `resetPending: true` 并置位 `allowFreshRetry`，
+   * 确保紧随其后的 retry 走干净冷重放而非被误判为「没有严格追加的新输入」。
+   */
+  async prepareFreshRetry(key: string): Promise<LiveSession | undefined> {
+    const live = this.#live.get(key)
+    const entry = this.#store ? (this.#store.peek(key) ?? (await this.#store.get(key))) || undefined : undefined
+    this.markResetPending(key, {
+      ...(live ? { live } : {}),
+      ...(entry ? { entry } : {}),
+      allowFreshRetry: true,
+    })
+    await this.#store?.flush()
+    return live
+  }
+
+  /**
    * 决定本轮聊天对指定 `key` 应走哪条路径。
    */
   async decide(input: {

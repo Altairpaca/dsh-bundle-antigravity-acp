@@ -140,6 +140,8 @@
     "advanced.showComposerQuota.desc": "关闭后隐藏对话输入框旁的 Antigravity 额度标签，并停止其 5 分钟后台定时轮询。",
     "advanced.enableNativeImageGeneration.label": "启用内置 Nano Banana 生图（enableNativeImageGeneration）",
     "advanced.enableNativeImageGeneration.desc": "允许模型调用 agy 原生 generate_image 生成/编辑图片；关闭时完全剔除并拒绝（需 agy >= 1.5.27）。",
+    "advanced.autoQuotaRetry.label": "额度重置后自动等待并重试（autoQuotaRetry）",
+    "advanced.autoQuotaRetry.desc": "额度耗尽且确认在 6 小时内重置时自动等待重置后无感续跑（支持切号即时唤醒与随时取消；默认关闭）。",
     "advanced.idleRecycleMs.label": "空闲回收时长（毫秒）",
     "advanced.idleRecycleMs.desc": "默认 900000（15 分钟），范围 0–3600000；0 表示不回收。",
     "advanced.cancelGraceMs.label": "取消宽限期（毫秒）",

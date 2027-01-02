@@ -118,6 +118,7 @@ function gatewayUnsupportedSnapshot(updatedAt: string, accountId: string, reques
 export class QuotaStore {
   readonly #options: QuotaStoreOptions
   readonly #entries = new Map<string, QuotaCacheEntry>()
+  readonly #updateListeners = new Set<(accountId: string, snapshot: QuotaSnapshot) => void>()
   readonly #disposeController = new AbortController()
   readonly #cacheFilePath: string | undefined
   readonly #now: () => number
@@ -137,6 +138,14 @@ export class QuotaStore {
       return this.#readSwr(parsed)
     }
     return this.#readSync(parsed, 0)
+  }
+
+  /** 订阅额度刷新完成事件（供共享同一 `QuotaStore` 实例的 RPC 网关广播给浏览器客户端）。 */
+  subscribeUpdated(listener: (accountId: string, snapshot: QuotaSnapshot) => void): () => void {
+    this.#updateListeners.add(listener)
+    return () => {
+      this.#updateListeners.delete(listener)
+    }
   }
 
   /** 清理指定账号（或全部）缓存并中止其在途后台刷新，防止重登/删除后回写旧快照。 */
@@ -163,6 +172,7 @@ export class QuotaStore {
     for (const entry of this.#entries.values()) {
       entry.inflightAbort?.abort()
     }
+    this.#updateListeners.clear()
   }
 
   /* ── 非阻塞 SWR 读数（Web UI 现代化主路径） ─────────────────────── */
@@ -369,6 +379,13 @@ export class QuotaStore {
     if (opts.broadcast) {
       const decorated = this.#decorate(result, account.id, undefined, { stale: false, refreshing: false })
       this.#options.onQuotaUpdated?.(account.id, decorated)
+      for (const listener of this.#updateListeners) {
+        try {
+          listener(account.id, decorated)
+        } catch {
+          // 隔离单订阅方异常，不影响额度单飞链路
+        }
+      }
     }
     return result
   }

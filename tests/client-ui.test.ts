@@ -1128,6 +1128,13 @@ describe('Web Client UI (happy-dom + dsh-provider-ui)', () => {
       expect(settings.mutations.slice(mutationsBeforeFail + 1).map((m) => m.revision)).toEqual([stale, stale + 1])
       expect(resumeSwitch?.getAttribute('aria-checked')).toBe('false')
       expect(mounted.container.querySelector('.dp2-settings-row-error')).toBeNull()
+      const autoQuotaSwitch = mounted.container.querySelector<HTMLButtonElement>(
+        '[role="switch"][aria-label*="autoQuotaRetry"]',
+      )
+      expect(autoQuotaSwitch?.getAttribute('aria-checked')).toBe('false')
+      await clickElement(autoQuotaSwitch)
+      await mounted.flush(40)
+      expect(autoQuotaSwitch?.getAttribute('aria-checked')).toBe('true')
     } finally {
       await mounted.unmount()
     }

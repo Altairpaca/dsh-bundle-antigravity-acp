@@ -322,6 +322,7 @@ export interface AntigravitySettingsValues {
   resumeSessions: boolean
   showComposerQuota: boolean
   enableNativeImageGeneration: boolean
+  autoQuotaRetry: boolean
   idleRecycleMs: number
   cancelGraceMs: number
 }
@@ -334,6 +335,7 @@ export function extractAntigravitySettings(value: Record<string, unknown> | unde
     resumeSessions: value?.resumeSessions !== false,
     showComposerQuota: value?.showComposerQuota !== false,
     enableNativeImageGeneration: value?.enableNativeImageGeneration === true,
+    autoQuotaRetry: value?.autoQuotaRetry === true,
     idleRecycleMs:
       typeof value?.idleRecycleMs === 'number' && Number.isFinite(value.idleRecycleMs)
         ? Math.trunc(value.idleRecycleMs)

@@ -36,6 +36,8 @@ export interface AntigravityHostConfig {
   showComposerQuota?: boolean
   /** 允许模型调用 agy 内置 Nano Banana（`generate_image`）生图（默认关闭；开启后经 PreToolUse 严格校验路径边界，需 agy >= 1.5.27）。 */
   enableNativeImageGeneration?: boolean
+  /** 额度耗尽且确认在 6 小时内重置时，自动等待重置并无感续跑当前步骤（默认关闭）。 */
+  autoQuotaRetry?: boolean
 }
 
 export const LIVE_SETTING_KEYS = [
@@ -47,6 +49,7 @@ export const LIVE_SETTING_KEYS = [
   'idleRecycleMs',
   'showComposerQuota',
   'enableNativeImageGeneration',
+  'autoQuotaRetry',
 ] as const
 
 export type LiveSettingKey = (typeof LIVE_SETTING_KEYS)[number]
@@ -95,6 +98,9 @@ export function liveHostConfig(config: AntigravityPluginConfig): AntigravityHost
     get enableNativeImageGeneration() {
       return readSetting(config.enableNativeImageGeneration)
     },
+    get autoQuotaRetry() {
+      return readSetting(config.autoQuotaRetry)
+    },
   }
 }
 
@@ -131,4 +137,8 @@ export const Config = Schema.object({
     .default(false)
     .volatile()
     .description('允许模型调用 agy 内置 Nano Banana（generate_image）生图；关闭时完全剔除并拒绝（需 agy >= 1.5.27）'),
+  autoQuotaRetry: Schema.boolean()
+    .default(false)
+    .volatile()
+    .description('额度耗尽且确认在 6 小时内重置时自动等待重置并无感续跑当前步骤（默认关闭）'),
 })

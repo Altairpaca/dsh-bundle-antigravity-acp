@@ -302,6 +302,26 @@ export function AdvancedTab({
             />
           }
         />
+        <SettingsRow
+          title={t('advanced.autoQuotaRetry.label')}
+          description={t('advanced.autoQuotaRetry.desc')}
+          disabled={disabled}
+          busy={settings.isPending('autoQuotaRetry')}
+          error={formatRowError(settings.errorOf('autoQuotaRetry'))}
+          onRetry={() => {
+            void settings.retry('autoQuotaRetry')
+          }}
+          control={
+            <Switch
+              aria-label={t('advanced.autoQuotaRetry.label')}
+              checked={settings.value.autoQuotaRetry}
+              disabled={disabled}
+              onChange={(checked) => {
+                void settings.setField('autoQuotaRetry', checked)
+              }}
+            />
+          }
+        />
       </SettingsGroup>
 
       <SettingsGroup title={t('advanced.group.timeouts')}>
